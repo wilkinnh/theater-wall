@@ -87,11 +87,11 @@ class PanelManager {
 
     // Start periodic refresh for entities that update via attributes
     startPeriodicRefresh() {
-        const gameScoreEntity = this.config.get('gameScore');
-        if (!gameScoreEntity) return;
-
-        // Refresh every 30 seconds
+        clearInterval(this.refreshInterval);
+        // Refresh the currently selected team, even after a switch.
         this.refreshInterval = setInterval(async () => {
+            const gameScoreEntity = this.config.get('gameScore');
+            if (!gameScoreEntity) return;
             this.refreshGameScoreEntity(gameScoreEntity);
 
             // Also refresh all NCAA basketball sensors so the scoreboard stays current
@@ -133,7 +133,7 @@ class PanelManager {
             // Find our entity in the fresh data
             const freshState = freshStates.find(state => state.entity_id === entityId);
 
-            if (freshState) {
+            if (freshState && entityId === this.config.get('gameScore')) {
                 // Update the local cache
                 this.homeAssistant.entities.set(entityId, freshState);
                 
@@ -167,6 +167,13 @@ class PanelManager {
     // Load entities from configuration
     loadEntities() {
         const gameScoreEntity = this.config.get('gameScore');
+        // The team selector reloads HA states every two seconds. Keep the
+        // existing fixture and its rotation alive across those snapshots.
+        if (this.premierLeague && gameScoreEntity === this.premierLeague.entityId) {
+            const state = this.homeAssistant.getEntityState(gameScoreEntity);
+            if (state?.attributes) this.displayGameScore(state);
+            return;
+        }
         this.clearAllPanels();
         if (gameScoreEntity) {
             this.loadGameScore(gameScoreEntity);
@@ -189,8 +196,30 @@ class PanelManager {
 
     // Display game score in panels
     displayGameScore(gameData) {
-        this.hideLoading();
         const attrs = gameData.attributes;
+        const league = this.premierLeague;
+        if (league && league.entityId === this.config.get('gameScore')) {
+            // A transient unavailable state has no fixture to replace the current one.
+            if (!attrs?.sport || ['unknown', 'unavailable'].includes(gameData.state)) return;
+            const clock = this.containers.controls?.querySelector('#premier-league-clock');
+            if (clock && this.isPremierLeague(attrs)) {
+                const previous = league.attrs;
+                const sameTeams = ['team_abbr', 'team_logo', 'opponent_abbr', 'opponent_logo', 'team_homeaway']
+                    .every(key => previous[key] === attrs[key]);
+                if (sameTeams) {
+                    const { left, right } = this.getTeamPositioning(attrs);
+                    this.updateText(clock, attrs.clock || 'N/A');
+                    for (const [container, team] of [[this.containers.sensors, left], [this.containers.media, right]]) {
+                        this.updateText(container?.querySelector('.team-score'), team.score);
+                        this.updateText(container?.querySelector('.team-record'), team.record);
+                    }
+                    league.attrs = attrs;
+                    if (previous.team_id !== attrs.team_id) league.paint();
+                    return;
+                }
+            }
+        }
+        this.hideLoading();
 
         // Determine team positioning based on sport and home/away status
         const teamPositioning = this.getTeamPositioning(attrs);
@@ -237,6 +266,10 @@ class PanelManager {
                 </div>
             `;
         }
+    }
+
+    updateText(element, value) {
+        if (element && element.textContent !== String(value)) element.textContent = value;
     }
 
     // Determine team positioning based on sport type and home/away status
@@ -826,6 +859,8 @@ class PanelManager {
 
     // Clear all panels
     clearAllPanels() {
+        this.premierLeague?.stop();
+        this.premierLeague = null;
         Object.values(this.containers).forEach(container => {
             if (container) {
                 container.innerHTML = '';
@@ -913,12 +948,26 @@ class PanelManager {
             default: return state || 'Unknown';
         }
     }
+
+    isPremierLeague(attrs) {
+        return attrs.sport === 'soccer' && (this.config.get('gameScore') === 'sensor.arsenal' ||
+            [attrs.league_id, attrs.league].some(value =>
+                ['eng.1', 'epl', 'premier league', 'english premier league'].includes(String(value).toLowerCase())));
+    }
+
     // Create sport-specific game statistics
     createSportSpecificStats(gameData) {
         const attrs = gameData.attributes;
         const sport = attrs.sport;
-        
-        
+
+        if (this.isPremierLeague(attrs)) {
+            if (!this.premierLeague) this.premierLeague = new PremierLeaguePanel();
+            this.premierLeague.entityId = this.config.get('gameScore');
+            return this.premierLeague.render(attrs);
+        }
+        this.premierLeague?.stop();
+        this.premierLeague = null;
+
         switch (sport) {
             case 'hockey':
                 return this.createHockeyStats(gameData);
@@ -1169,12 +1218,6 @@ class PanelManager {
     createSoccerStats(gameData) {
         const attrs = gameData.attributes;
 
-        // Check if this is Arsenal - show special panel with league standings
-        const gameScoreEntity = this.config.get('gameScore');
-        if (gameScoreEntity === 'sensor.arsenal') {
-            return this.createArsenalStats(gameData);
-        }
-
         const periodLabel = this.getSoccerPeriodLabel(attrs.quarter);
         const formattedLastPlay = this.formatSoccerLastPlay(attrs.last_play);
 
@@ -1408,119 +1451,6 @@ class PanelManager {
         return runners.length > 0 ? runners.join(', ') : 'None';
     }
 
-    // Fetch Premier League standings from ESPN API
-    async fetchPremierLeagueStandings() {
-        try {
-            const response = await fetch('https://site.api.espn.com/apis/v2/sports/soccer/eng.1/standings');
-            if (!response.ok) {
-                throw new Error(`ESPN API error: ${response.status}`);
-            }
-            const data = await response.json();
-
-            // Navigate to the entries array
-            const entries = data.children?.[0]?.standings?.entries || [];
-
-            // Extract top 6 teams with their rank and points
-            const top6 = entries.slice(0, 6).map(entry => {
-                const stats = entry.stats || [];
-                // Find points stat (name: "points")
-                const pointsStat = stats.find(s => s.name === 'points');
-                // Find rank stat (name: "rank")
-                const rankStat = stats.find(s => s.name === 'rank');
-
-                return {
-                    rank: rankStat?.displayValue || entry.stats?.[10]?.displayValue || '?',
-                    name: entry.team?.displayName || 'Unknown',
-                    shortName: entry.team?.abbreviation || entry.team?.shortDisplayName || 'UNK',
-                    logo: entry.team?.logos?.[0]?.href || '',
-                    points: pointsStat?.displayValue || entry.stats?.[3]?.displayValue || '0'
-                };
-            });
-
-            return top6;
-        } catch (error) {
-            console.error('Failed to fetch Premier League standings:', error);
-            return null;
-        }
-    }
-
-    // Create Arsenal-specific stats panel with league table
-    createArsenalStats(gameData) {
-        const attrs = gameData.attributes;
-
-        // Fetch standings if not cached, or update if cached (non-blocking)
-        if (!this.cachedStandings) {
-            this.fetchPremierLeagueStandings().then(standings => {
-                if (standings) {
-                    this.cachedStandings = standings;
-                    this.updateArsenalStandingsDisplay(standings);
-                }
-            });
-        }
-
-        // Start periodic refresh if not already running
-        if (!this.standingsRefreshInterval) {
-            this.standingsRefreshInterval = setInterval(() => {
-                // Stop if the panel is no longer in the DOM
-                if (!document.getElementById('arsenal-standings')) {
-                    clearInterval(this.standingsRefreshInterval);
-                    this.standingsRefreshInterval = null;
-                    this.cachedStandings = null;
-                    return;
-                }
-                this.fetchPremierLeagueStandings().then(standings => {
-                    if (standings) {
-                        this.cachedStandings = standings;
-                        this.updateArsenalStandingsDisplay(standings);
-                    }
-                });
-            }, 60000); // refresh every 60 seconds
-        }
-
-        // If we have cached standings, render them directly
-        const standingsHtml = this.cachedStandings
-            ? this.generateStandingsHtml(this.cachedStandings)
-            : '<div class="standings-loading">Loading standings...</div>';
-
-        return `
-            <div class="game-stats sport-soccer arsenal-special">
-                <div class="sport-header soccer-header">
-                    <div class="soccer-clock">${attrs.clock || 'N/A'}</div>
-                </div>
-                <div id="arsenal-standings" class="league-standings">
-                    ${standingsHtml}
-                </div>
-            </div>
-        `;
-    }
-
-    // Generate standings HTML from data
-    generateStandingsHtml(standings) {
-        const rowsHtml = standings.map(team => `
-            <div class="standings-row">
-                <div class="standings-team">
-                    <span class="standings-name">${team.shortName}</span>
-                </div>
-                <div class="standings-points">${team.points}</div>
-            </div>
-        `).join('');
-
-        return `
-            <div class="standings-header">
-                <div class="standings-team-header">Team</div>
-                <div class="standings-points-header">Pts</div>
-            </div>
-            ${rowsHtml}
-        `;
-    }
-
-    // Update Arsenal standings display after fetch completes
-    updateArsenalStandingsDisplay(standings) {
-        const standingsContainer = document.getElementById('arsenal-standings');
-        if (!standingsContainer) return;
-
-        standingsContainer.innerHTML = this.generateStandingsHtml(standings);
-    }
 }
 
 // Initialize panel manager

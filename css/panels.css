@@ -774,8 +774,72 @@
     text-align: center;
 }
 
-/* Arsenal Special Panel - Premier League Standings */
-.arsenal-special .league-standings {
+/* Premier League rotation */
+.pl-title, .pl-warning {
+    text-align: center;
+    padding: 4px 0;
+    font: bold clamp(18px, 2vw, 26px)/1.1 Arial, sans-serif;
+    color: #fff;
+}
+
+.pl-warning {
+    color: #ffc166;
+}
+
+.pl-rank {
+    width: 2em;
+    color: #aaa;
+}
+
+/* Reclaim the panel gutters for one-line fixtures on narrow projectors. */
+#premier-league:has(.pl-match) {
+    margin: 0 -15px;
+    container-type: inline-size;
+}
+
+.pl-match {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr 1.25fr;
+    align-items: center;
+    text-align: center;
+    white-space: nowrap;
+    padding: clamp(1px, calc(5vh - 20px), 8px) 0;
+    font: bold 18px/1.1 "Arial Narrow", Arial, sans-serif;
+    font-size: clamp(18px, 9.6cqw, 30px);
+    font-variant-numeric: tabular-nums;
+    border-top: 1px solid #555;
+}
+
+.pl-match strong {
+    color: #fff;
+    font-size: 1.1em;
+}
+
+.pl-status {
+    text-align: right;
+    color: #ddd;
+}
+
+@media (max-height: 420px) {
+    #controls-container:has(.pl-match) {
+        padding-block: 4px;
+    }
+
+    .pl-match {
+        font-size: 18px;
+    }
+}
+
+#premier-league .pl-live {
+    color: #65d36a;
+}
+
+.standings-team .pl-live {
+    margin-left: 10px;
+    font-size: 10px;
+}
+
+#premier-league {
     margin-top: 10px;
 }
 

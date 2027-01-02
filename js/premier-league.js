@@ -121,7 +121,7 @@ class PremierLeaguePanel {
         this.attrs = attrs;
         this.lastContent = this.content();
         return `
-            <div class="game-stats sport-soccer">
+            <div class="game-stats sport-soccer pl-panel">
                 <div class="sport-header soccer-header">
                     <div id="premier-league-clock" class="soccer-clock">${this.escape(attrs.clock || 'N/A')}</div>
                 </div>
@@ -130,7 +130,7 @@ class PremierLeaguePanel {
     }
 
     escape(value) {
-        return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+        return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
 
     matchLabel(status, date) {
@@ -153,7 +153,7 @@ class PremierLeaguePanel {
         const others = this.otherMatches();
         const warning = this.stale ? '<div class="pl-warning">Updates delayed</div>' : '';
         if ((this.showScores || !this.entries) && others.length) {
-            return warning + '<div class="pl-title">Today’s matches</div>' + others.map(match => {
+            return '<div class="pl-fixtures">' + warning + '<div class="pl-title">Today’s matches</div>' + others.map(match => {
                 const {home, away, status, date} = match;
                 const live = status.state === 'in';
                 const label = this.matchLabel(status, date);
@@ -164,7 +164,7 @@ class PremierLeaguePanel {
                     <span>${this.escape(away.team.abbreviation)}</span>
                     <span class="pl-status${live ? ' pl-live' : ''}">${this.escape(label)}</span>
                 </div>`;
-            }).join('');
+            }).join('') + '</div>';
         }
         if (!this.entries) return warning || '<div class="standings-loading">Loading standings…</div>';
         return warning + `

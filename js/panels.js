@@ -243,12 +243,6 @@ class PanelManager {
             `;
         }
 
-        // Center panel - Sport-specific game stats
-        const centerContainer = this.containers.controls;
-        if (centerContainer) {
-            centerContainer.innerHTML = this.createSportSpecificStats(gameData);
-        }
-
         // Right panel
         const rightContainer = this.containers.media;
         if (rightContainer) {
@@ -265,6 +259,12 @@ class PanelManager {
                     <div class="team-score">${teamPositioning.right.score || '0'}</div>
                 </div>
             `;
+        }
+
+        // Render both scores before any sport-specific widget can fail.
+        const centerContainer = this.containers.controls;
+        if (centerContainer) {
+            centerContainer.innerHTML = this.createSportSpecificStats(gameData);
         }
     }
 
@@ -960,7 +960,7 @@ class PanelManager {
         const attrs = gameData.attributes;
         const sport = attrs.sport;
 
-        if (this.isPremierLeague(attrs)) {
+        if (this.isPremierLeague(attrs) && typeof PremierLeaguePanel === 'function') {
             if (!this.premierLeague) this.premierLeague = new PremierLeaguePanel();
             this.premierLeague.entityId = this.config.get('gameScore');
             return this.premierLeague.render(attrs);

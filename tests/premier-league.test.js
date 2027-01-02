@@ -174,3 +174,35 @@ test('projector rows use compact scores, kickoff times and stoppage time', async
     assert.doesNotMatch(panel.innerHTML, /<small|<br/);
     assert.match(panel.innerHTML, /3–2.*90\+4′.*0–0.*HT.*vs.*\d{2}:\d{2}/s);
 });
+
+function renderProjector(loadLeague) {
+    const containers = { 'sensors-container': {}, 'controls-container': {}, 'media-container': {} };
+    const window = {
+        theaterWallConfig: {get: () => 'sensor.arsenal'},
+        homeAssistantClient: {on() {}}, addEventListener() {}
+    };
+    const context = vm.createContext({
+        window, document: {getElementById: id => containers[id], querySelector: () => null},
+        AbortController, setTimeout, clearTimeout, setInterval() {}, clearInterval() {},
+        fetch: async () => ({ok: false, status: 503})
+    });
+    vm.runInContext('delete String.prototype.replaceAll', context);
+    for (const file of loadLeague ? ['premier-league', 'panels'] : ['panels']) {
+        vm.runInContext(fs.readFileSync(require.resolve('../js/' + file + '.js'), 'utf8'), context);
+    }
+    window.panelManager.displayGameScore({attributes: {
+        sport: 'soccer', team_abbr: 'ARS', team_homeaway: 'home', opponent_abbr: 'FUL', clock: "52'"
+    }});
+    assert.match(containers['sensors-container'].innerHTML, /ARS/);
+    assert.match(containers['media-container'].innerHTML, /FUL/);
+    assert.match(containers['controls-container'].innerHTML, /52'/);
+    return containers['controls-container'].innerHTML;
+}
+
+test('all three panels render without String.replaceAll', () => {
+    assert.match(renderProjector(true), /premier-league-clock/);
+});
+
+test('missing league script falls back to regular soccer stats', () => {
+    assert.match(renderProjector(false), /soccer-clock/);
+});
